@@ -3,6 +3,7 @@ import traceback
 import swisseph as swe
 from flask import Flask, jsonify, request
 from flask_cors import CORS
+from persona import build_persona_blueprint
 
 app = Flask(__name__)
 CORS(app)
@@ -116,6 +117,11 @@ def calculate_natal_chart(year, month, day, hour, minute, lat, lon):
     swe.set_ephe_path(EPHE_PATH)
 
     jd = swe.julday(year, month, day, hour + minute / 60.0)
+    return chart_at_jd(jd, lat, lon)
+
+
+def chart_at_jd(jd, lat, lon, *, calc_position=None):
+    calc_position = swe.calc_ut if calc_position is None else calc_position
     _, ascmc = swe.houses(jd, lat, lon, b"W")
 
     asc_lon = ascmc[0]
@@ -129,7 +135,7 @@ def calculate_natal_chart(year, month, day, hour, minute, lat, lon):
 
     for name, planet_id in PLANETS.items():
         try:
-            pos, _ = swe.calc_ut(jd, planet_id)
+            pos, _ = calc_position(jd, planet_id)
             body_lon = pos[0]
             speed = pos[3]
             result["planets"][name] = {
@@ -149,8 +155,8 @@ def calculate_natal_chart(year, month, day, hour, minute, lat, lon):
 
     # Part de Fortune — formule jour/nuit
     try:
-        sun_pos, _ = swe.calc_ut(jd, swe.SUN)
-        moon_pos, _ = swe.calc_ut(jd, swe.MOON)
+        sun_pos, _ = calc_position(jd, swe.SUN)
+        moon_pos, _ = calc_position(jd, swe.MOON)
         sun_lon, moon_lon = sun_pos[0], moon_pos[0]
         is_day = sun_above_horizon(jd, lat, lon, sun_pos, asc_lon)
         if is_day:
@@ -177,6 +183,10 @@ def sun_above_horizon(jd, lat, lon, sun_pos, asc_lon):
         # Repli : moitié du zodiaque située entre le Descendant et l'Ascendant, côté MC
         return (sun_pos[0] - asc_lon) % 360 > 180
 
+
+app.register_blueprint(build_persona_blueprint(
+    EPHE_PATH, chart_at_jd, lon_to_dms, whole_sign_house,
+))
 
 @app.errorhandler(Exception)
 def handle_exception(exc):
