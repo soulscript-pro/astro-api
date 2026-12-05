@@ -3,7 +3,7 @@ import traceback
 import swisseph as swe
 from flask import Flask, jsonify, request
 from flask_cors import CORS
-from persona import build_persona_blueprint
+from persona import build_persona_blueprint, internal_aspects
 
 app = Flask(__name__)
 CORS(app)
@@ -221,7 +221,15 @@ def natal():
         body, status = err
         return jsonify(body), status
 
-    return jsonify(calculate_natal_chart(*values))
+    chart = calculate_natal_chart(*values)
+    # Aspects du thème natal : même moteur et même grille d'orbes que les Persona.
+    try:
+        chart["aspects"] = internal_aspects(chart, None)
+    except Exception:
+        app.logger.warning("Natal aspects unavailable")
+    else:
+        chart["orb_source"] = "soulscript_engine_v2"
+    return jsonify(chart)
 
 
 @app.route("/asteroids", methods=["POST"])
