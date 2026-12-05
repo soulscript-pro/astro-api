@@ -1,4 +1,4 @@
-"""Experimental, write-free Psyche Persona endpoint."""
+"""Persona endpoint for a fixed set of supported natal points."""
 from datetime import datetime, timedelta, timezone
 from itertools import combinations
 from math import isfinite
@@ -9,6 +9,14 @@ import swisseph as swe
 from flask import Blueprint, jsonify, request
 
 PSYCHE = swe.AST_OFFSET + 16
+# Public object number -> (Swiss Ephemeris identifier, chart key, display name).
+PERSONA_POINTS = {
+    16: (PSYCHE, "Psyche", "Psyché"),
+    3: (swe.JUNO, "Juno", "Junon"),
+    433: (swe.AST_OFFSET + 433, "Eros", "Éros"),
+    408: (swe.AST_OFFSET + 408, "Fama", "Fama"),
+    2060: (swe.CHIRON, "Chiron", "Chiron"),
+}
 ASPECTS = {"conjunction": 0, "sextile": 60, "square": 90, "trine": 120, "opposition": 180}
 PROVISIONAL_ORBS = {"conjunction": 6, "sextile": 4, "square": 6, "trine": 6, "opposition": 6}
 FLAGS = swe.FLG_SWIEPH | swe.FLG_SPEED
@@ -98,6 +106,11 @@ def build_persona_blueprint(ephe_path, chart_at_jd, to_dms, house):
         data = request.get_json(silent=True)
         if not isinstance(data, dict):
             return jsonify(error="A JSON object is required"), 400
+        point_id = data.get("point_id", 16)
+        if type(point_id) is not int or point_id not in PERSONA_POINTS:
+            return jsonify(error="point_id must be one of 16, 3, 433, 408 or 2060",
+                           code="unsupported_persona_point"), 400
+        body, chart_key, point_name = PERSONA_POINTS[point_id]
         try:
             born = datetime.fromisoformat(data["birth_utc"])
             if born.utcoffset() != timedelta(0) or not 1920 <= born.year <= 2099:
@@ -131,22 +144,23 @@ def build_persona_blueprint(ephe_path, chart_at_jd, to_dms, house):
         try:
             swe.set_ephe_path(ephe_path)
             birth_jd = UNIX_JD + (born - UNIX_EPOCH).total_seconds() / 86400
-            target = swiss_position(birth_jd, PSYCHE)[0]
+            target = swiss_position(birth_jd, body)[0]
             sun_lon = lambda jd: swiss_position(jd, swe.SUN)[0]
             crossing = solar_crossing_after(birth_jd, target, sun_lon)
-            placed = swiss_position(crossing, PSYCHE)
             chart = chart_at_jd(crossing, lat, lon, calc_position=checked_swiss_calc)
             if any("error" in p for p in (*chart["planets"].values(), chart["vertex"], chart["fortune"])):
                 raise EphemerisError("Incomplete Persona chart")
-            _, angles = swe.houses(crossing, lat, lon, b"W")
-            chart["planets"]["Psyche"] = {
-                **to_dms(placed[0]), "house": house(placed[0], angles[0]),
-                "retrograde": placed[3] < 0,
-            }
+            if body != swe.CHIRON:
+                placed = swiss_position(crossing, body)
+                _, angles = swe.houses(crossing, lat, lon, b"W")
+                chart["planets"][chart_key] = {
+                    **to_dms(placed[0]), "house": house(placed[0], angles[0]),
+                    "retrograde": placed[3] < 0,
+                }
             utc = UNIX_EPOCH + timedelta(days=crossing - UNIX_JD)
             displayed = (utc + timedelta(microseconds=500000)).replace(microsecond=0)
             return jsonify(
-                point={"id": 16, "name": "Psyché", "natal_longitude_deg": round(target, 10)},
+                point={"id": point_id, "name": point_name, "natal_longitude_deg": round(target, 10)},
                 instant_utc=displayed.isoformat().replace("+00:00", "Z"),
                 instant_utc_precise=utc.isoformat(timespec="microseconds").replace("+00:00", "Z"),
                 instant_local=displayed.astimezone(tz).isoformat(),
