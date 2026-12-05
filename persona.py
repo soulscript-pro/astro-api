@@ -92,6 +92,10 @@ def read_orbs(data):
 def internal_aspects(chart, orbs):
     points = {**chart["planets"], "Ascendant": chart["ascendant"], "MC": chart["mc"],
               "Vertex": chart["vertex"], "Fortune": chart["fortune"]}
+    # Un point en erreur (sans longitude) est écarté au lieu de bloquer le calcul.
+    points = {name: p for name, p in points.items()
+              if isinstance(p, dict) and type(p.get("longitude")) in (int, float)
+              and isfinite(p["longitude"])}
     hits = []
     for (a, pa), (b, pb) in combinations(points.items(), 2):
         # The Ascendant–Fortune separation duplicates the Sun–Moon separation.
