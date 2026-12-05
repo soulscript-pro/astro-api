@@ -27,6 +27,7 @@ PLANETS = {
     "Pluto": swe.PLUTO,
     "Chiron": swe.CHIRON,
     "NorthNode": swe.MEAN_NODE,
+    "Lilith": swe.OSCU_APOG,
 }
 
 # Future-proof:
@@ -139,7 +140,42 @@ def calculate_natal_chart(year, month, day, hour, minute, lat, lon):
         except Exception as exc:
             result["planets"][name] = {"error": str(exc)}
 
+    # Vertex (point fourni par le calcul des maisons)
+    try:
+        vertex_lon = ascmc[3]
+        result["vertex"] = {**lon_to_dms(vertex_lon), "house": whole_sign_house(vertex_lon, asc_lon)}
+    except Exception as exc:
+        result["vertex"] = {"error": str(exc)}
+
+    # Part de Fortune — formule jour/nuit
+    try:
+        sun_pos, _ = swe.calc_ut(jd, swe.SUN)
+        moon_pos, _ = swe.calc_ut(jd, swe.MOON)
+        sun_lon, moon_lon = sun_pos[0], moon_pos[0]
+        is_day = sun_above_horizon(jd, lat, lon, sun_pos, asc_lon)
+        if is_day:
+            fortune_lon = (asc_lon + moon_lon - sun_lon) % 360
+        else:
+            fortune_lon = (asc_lon + sun_lon - moon_lon) % 360
+        result["fortune"] = {
+            **lon_to_dms(fortune_lon),
+            "house": whole_sign_house(fortune_lon, asc_lon),
+            "sect": "jour" if is_day else "nuit",
+        }
+    except Exception as exc:
+        result["fortune"] = {"error": str(exc)}
+
     return result
+
+
+def sun_above_horizon(jd, lat, lon, sun_pos, asc_lon):
+    """Thème de jour si le Soleil est au-dessus de l'horizon."""
+    try:
+        _, true_alt, _ = swe.azalt(jd, swe.ECL2HOR, (lon, lat, 0), 0, 0, (sun_pos[0], sun_pos[1], sun_pos[2]))
+        return true_alt > 0
+    except Exception:
+        # Repli : moitié du zodiaque située entre le Descendant et l'Ascendant, côté MC
+        return (sun_pos[0] - asc_lon) % 360 > 180
 
 
 @app.errorhandler(Exception)
