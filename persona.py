@@ -19,6 +19,13 @@ PERSONA_POINTS = {
 }
 ASPECTS = {"conjunction": 0, "sextile": 60, "square": 90, "trine": 120, "opposition": 180}
 PROVISIONAL_ORBS = {"conjunction": 6, "sextile": 4, "square": 6, "trine": 6, "opposition": 6}
+# Grille SOULSCRIPT_ANALYSE_ENGINE_V2 : orbe propre à chaque point ; un aspect
+# accepte la moyenne des orbes de ses deux points. Tout point non listé
+# (planètes lentes, Nœuds, Lilith, Vertex, Part de Fortune, Chiron, astéroïdes) : 3°.
+POINT_ORBS = {"Sun": 8, "Moon": 8, "Mercury": 6, "Venus": 6, "Mars": 6,
+              "Jupiter": 6, "Saturn": 6, "Ascendant": 6, "MC": 6}
+DEFAULT_POINT_ORB = 3
+SEXTILE_MAX_ORB = 4  # plafond : un sextile reste serré, même avec un luminaire
 FLAGS = swe.FLG_SWIEPH | swe.FLG_SPEED
 UNIX_JD = 2440587.5
 UNIX_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
@@ -72,7 +79,7 @@ def solar_crossing_after(birth_jd, target, sun_longitude):
 
 def read_orbs(data):
     if "orbs" not in data:
-        return PROVISIONAL_ORBS.copy(), "provisional"
+        return None, "soulscript_engine_v2"
     orbs = data["orbs"]
     if not isinstance(orbs, dict):
         raise ValueError("orbs must be an object")
@@ -91,7 +98,13 @@ def internal_aspects(chart, orbs):
         if {a, b} == {"Ascendant", "Fortune"}:
             continue
         separation = abs((pa["longitude"] - pb["longitude"] + 180) % 360 - 180)
-        for aspect, max_orb in orbs.items():
+        if orbs is None:
+            pair_orb = (POINT_ORBS.get(a, DEFAULT_POINT_ORB) + POINT_ORBS.get(b, DEFAULT_POINT_ORB)) / 2
+            limits = {aspect: pair_orb for aspect in ASPECTS}
+            limits["sextile"] = min(pair_orb, SEXTILE_MAX_ORB)
+        else:
+            limits = orbs
+        for aspect, max_orb in limits.items():
             orb = abs(separation - ASPECTS[aspect])
             if orb <= max_orb:
                 hits.append({"points": [a, b], "aspect": aspect, "orb_deg": round(orb, 6)})
@@ -167,7 +180,10 @@ def build_persona_blueprint(ephe_path, chart_at_jd, to_dms, house):
                 julian_day_ut=round(crossing, 10), timezone=tz.key, houses="whole_sign",
                 conjunction_error_arcsec=round(abs((sun_lon(crossing)-target+180)%360-180)*3600, 6),
                 chart=chart, internal_aspects=internal_aspects(chart, orbs),
-                orbs_deg=orbs, orb_source=orb_source,
+                orbs_deg=orbs if orbs is not None else {**POINT_ORBS, "default": DEFAULT_POINT_ORB,
+                                                         "sextile_max": SEXTILE_MAX_ORB},
+                orb_rule="custom_by_aspect" if orbs is not None else "average_of_both_points",
+                orb_source=orb_source,
             )
         except (EphemerisError, swe.Error, ValueError):
             return jsonify(error="The Persona cannot be computed reliably with the available data"), 422
