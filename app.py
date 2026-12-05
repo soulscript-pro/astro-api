@@ -26,7 +26,7 @@ PLANETS = {
     "Neptune": swe.NEPTUNE,
     "Pluto": swe.PLUTO,
     "Chiron": swe.CHIRON,
-    "NorthNode": swe.MEAN_NODE,
+    "NorthNode": swe.TRUE_NODE,
     "Lilith": swe.OSCU_APOG,
 }
 
